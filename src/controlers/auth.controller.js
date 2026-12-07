@@ -36,6 +36,45 @@ async function userRegisterController(req, res){
 }
 
 
+//user login controller
+///Post /api/auth/login
+async function userLoginController(req, res){
+    const {email, password} = req.body
+    const user = await userModel.findOne({ email }).select("+password");
+
+    if (!user){
+        return res.status(401).json({
+            message: "email Password is incorrect"
+        })
+    }
+
+    const isPasswordValid = await user.comparePassword(password);
+
+      
+    if(!isPasswordValid){
+        return res.status(401).json({
+        message: "email Password is incorrect"
+        })
+
+    }
+    const token = jwt.sign({userId: user._id}, process.env.JWT_SECRET, {expiresIn: "3d"})
+    res.cookie("token", token, )
+    res.status(200).json({
+        user:{
+            id: user._id,
+            username: user.username,
+            email: user.email,
+            name: user.name,
+        },
+        token
+    })
+
+}
+
+
+
+
 module.exports ={
-    userRegisterController
+    userRegisterController,
+    userLoginController
 }
