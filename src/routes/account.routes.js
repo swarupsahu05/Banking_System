@@ -1,9 +1,20 @@
-
 const express = require('express');
+
+const accountController = require("../controlers/account.controller");
+
+const { authMiddleware } = require("../middleware/auth.middleware");
+
+
 
 const router = express.Router();
 
-// Account routes will be added here
-
+// Create Account
+router.post(
+    "/create",
+    authMiddleware,
+    accountController.createAccountController
+);
 
 module.exports = router;
+
+//1:56:23

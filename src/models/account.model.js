@@ -1,29 +1,36 @@
-const monngoose = require('mongoose');
+const mongoose = require('mongoose');
 
 const accountSchema = new mongoose.Schema({
     userId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
-        required:[ true, 'account ust be associated with a user'],
-        index: true // for faster queries any searching based on userId
+        required: [true, 'Account must be associated with a user'],
+        index: true
     },
+
     status: {
-        enum:{
+        type: String,
+        enum: {
             values: ['active', 'frozen', 'closed'],
             message: "Status can be either 'active', 'frozen', or 'closed'"
-        }
+        },
+        default: 'active'
     },
-    currency :{
+
+    currency: {
         type: String,
         required: [true, 'Currency is required'],
         default: 'INR'
     }
-},{
+}, {
     timestamps: true
-})
+});
 
-accountSchema.index({userId: 1, status: 1}, {unique: true}); // (compoundIndexing)Ensure unique combination of userId and status
+accountSchema.index(
+    { userId: 1, status: 1 },
+    { unique: true }
+);
 
- const accountModel = mongoose.model('Account', accountSchema);
+const accountModel = mongoose.model('Account', accountSchema);
 
 module.exports = accountModel;
