@@ -4,9 +4,7 @@ const ledgerModel = require("../models/ledger.model")
 
 const accountModel = require ("../models/account.model")
 
-const eamilService = require("../services/email.service")
-
-
+const 	emailService = require("../services/email.service")
 
 
 async function createTransaction(req, res) {
@@ -17,7 +15,8 @@ async function createTransaction(req, res) {
         amount,
         description
     } = req.body;
-    if (!fromAccount ||!toAccount || !amount || !idemoptencykey){
+
+    if (!fromAccount ||!toAccount || !amount || !idempotencyKey){
         return res.status (400).json({
           message: "FromAccount, toAccount, amount and idemoptencykey are required " 
         })
@@ -35,6 +34,46 @@ async function createTransaction(req, res) {
             message: "Invalid fromAccount ot toAccount"
         })
     }
+
+    //validate idempotency key 
+
+    const isTransactionAlreadyExists = await transactionModel.findOne({
+        idempotencyKey: idemoptencykey
+    })
+
+    if (isTransactionAlreadyExists){
+        if (isTransactionAlreadyExists.status === "completed"){
+          return  res.status(200).json({
+                message: "Transaction already processd",
+                transaction : isTransactionAlreadyExists
+            })
+        }
+        if(isTransactionAlreadyExists.status === "pending"){
+            return res.status(200).json({
+                message: "transaction is still processing"
+
+            })
+        }
+        if(isTransactionAlreadyExists.status === "failed"){
+           return res.status(500).json({
+                message:"Transaction proaessing is failed "
+            })
+        }
+        if(isTransactionAlreadyExists.status === "reversed"){
+          return  res.status(500).json({
+                message: "transaction was reversed retry please "
+            })
+        }
+    }
+
+    if (fromUserAccount.status !== "Active" || toUserAccount .status !="activate"){
+        return res.status(400).json({
+            messsage :"both fromaccount and toAccount ust be Active to process transaction"
+
+        })
+    }
+
+    //Drive sender balance from ledger 
+    const balance = await fromUserAccount.getBalance()
 }
 
-//2:16:26
