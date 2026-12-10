@@ -1,79 +1,128 @@
-const transactionModel = require ("../models/transaction.model")
-
-const ledgerModel = require("../models/ledger.model")
-
-const accountModel = require ("../models/account.model")
-
-const 	emailService = require("../services/email.service")
-
+const transactionModel = require("../models/transaction.model");
+const ledgerModel = require("../models/ledger.model");
+const accountModel = require("../models/account.model");
+const emailService = require("../services/email.service");
+const mongoose = require("mongoose");
 
 async function createTransaction(req, res) {
+  const { fromAccount, toAccount, amount, description, idempotencyKey } = req.body;
 
-    const {
-        fromAccount,
-        toAccount,
-        amount,
-        description
-    } = req.body;
+  // 1. Validate input
+  if (!fromAccount || !toAccount || !amount || !idempotencyKey) {
+    return res.status(400).json({
+      message: "fromAccount, toAccount, amount and idempotencyKey are required",
+    });
+  }
 
-    if (!fromAccount ||!toAccount || !amount || !idempotencyKey){
-        return res.status (400).json({
-          message: "FromAccount, toAccount, amount and idemoptencykey are required " 
-        })
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ message: "Amount must be a positive number" });
+  }
+
+  if (fromAccount === toAccount) {
+    return res.status(400).json({ message: "Cannot transfer to the same account" });
+  }
+
+  // 2. Validate accounts
+  const fromUserAccount = await accountModel.findOne({ _id: fromAccount });
+  const toUserAccount = await accountModel.findOne({ _id: toAccount });
+
+  if (!fromUserAccount || !toUserAccount) {
+    return res.status(404).json({ message: "Invalid fromAccount or toAccount" });
+  }
+
+  // 3. Idempotency check
+  const existing = await transactionModel.findOne({ idempotencyKey });
+
+  if (existing) {
+    switch (existing.status) {
+      case "completed":
+        return res.status(200).json({
+          message: "Transaction already processed",
+          transaction: existing,
+        });
+      case "pending":
+        return res.status(200).json({ message: "Transaction is still processing" });
+      case "failed":
+        return res.status(500).json({ message: "Transaction processing failed" });
+      case "reversed":
+        return res.status(500).json({ message: "Transaction was reversed, please retry" });
     }
-    const fromUserAccount = await accountModel.findOne({
-        _id: fromAccount,
-    })
+  }
 
-    const toUserAccount = await accountModel.findOne({
-        _id: toAccount,
-    })
+  // 4. Account status check
+  if (fromUserAccount.status !== "active" || toUserAccount.status !== "active") {
+    return res.status(400).json({
+      message: "Both fromAccount and toAccount must be Active to process transaction",
+    });
+  }
 
-    if(! fromUserAccount || !toUserAccount ){
-        return res.status(404).json({
-            message: "Invalid fromAccount ot toAccount"
-        })
+  // 5. Derive sender balance from ledger
+  const balance = await fromUserAccount.getBalance();
+  if (balance < amount) {
+    return res.status(400).json({
+      message: `Insufficient balance. Current balance is ${balance}. Requested amount is ${amount}`,
+    });
+  }
+
+  // 6. Create transaction + ledger entries atomically
+  const session = await mongoose.startSession();
+
+  try {
+    session.startTransaction();
+
+    const [transaction] = await transactionModel.create(
+      [
+        {
+          fromAccount,
+          toAccount,
+          amount,
+          description,
+          idempotencyKey,
+          status: "pending",
+        },
+      ],
+      { session }
+    );
+
+    await ledgerModel.create(
+      [
+        { account: fromAccount, amount, transaction: transaction._id, type: "debit" },
+        { account: toAccount, amount, transaction: transaction._id, type: "credit" },
+      ],
+      { session, ordered: true }
+    );
+
+    transaction.status = "completed";
+    await transaction.save({ session });
+
+    await session.commitTransaction();
+
+    // 7. Notify (after commit; a failed email must not fail the request)
+    try {
+      await emailService.sendTransactionEmail(req.user.email, req.user.name, toAccount, amount);
+    } catch (emailErr) {
+      console.error("Email notification failed:", emailErr);
     }
 
-    //validate idempotency key 
+    return res.status(201).json({
+      message: "Transaction completed successfully",
+      transaction,
+    });
+  } catch (err) {
+    await session.abortTransaction();
 
-    const isTransactionAlreadyExists = await transactionModel.findOne({
-        idempotencyKey: idemoptencykey
-    })
-
-    if (isTransactionAlreadyExists){
-        if (isTransactionAlreadyExists.status === "completed"){
-          return  res.status(200).json({
-                message: "Transaction already processd",
-                transaction : isTransactionAlreadyExists
-            })
-        }
-        if(isTransactionAlreadyExists.status === "pending"){
-            return res.status(200).json({
-                message: "transaction is still processing"
-
-            })
-        }
-        if(isTransactionAlreadyExists.status === "failed"){
-           return res.status(500).json({
-                message:"Transaction proaessing is failed "
-            })
-        }
-        if(isTransactionAlreadyExists.status === "reversed"){
-          return  res.status(500).json({
-                message: "transaction was reversed retry please "
-            })
-        }
+    // Duplicate idempotencyKey from a concurrent request
+    if (err.code === 11000) {
+      return res.status(409).json({ message: "Duplicate request, transaction already in progress" });
     }
 
-    if (fromUserAccount.status !== "Active" || toUserAccount .status !="activate"){
-        return res.status(400).json({
-            messsage :"both fromaccount and toAccount ust be Active to process transaction"
-
-        })
-    }
-
-    //Drive sender balance from ledger 
-    const balance = await fromUserAccount.getBalance()
+    console.error("Transaction failed:", err);
+    return res.status(500).json({ message: "Transaction failed" });
+  } finally {
+    session.endSession();
+  }
 }
 
+module.exports = {
+  createTransaction,
+};

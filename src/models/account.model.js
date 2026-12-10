@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const ledgerModel = require("./ledger.model ")
+const ledgerModel = require("./ledger.model")
 
 const accountSchema = new mongoose.Schema({
     userId: {
@@ -50,7 +50,7 @@ accountSchema.methods.getBalance = async function (params) {
                 totalCreadit:{
                         $sum:{
                         $cond:[
-                            {$eq : ["type", "debit"]},
+                            {$eq : ["type", "creadit"]},
                             "$amount",
                             0
                         ]
@@ -58,9 +58,27 @@ accountSchema.methods.getBalance = async function (params) {
                 }
 
             }
+        },
+        {
+            $project: {
+                _id: 0,
+                balance: {$subtract: ["totalCreadit", "totalDebit"]}
+
+            }
         }
     ])
+
+    if (balanceData.legth === 0){
+        return 0
+    }
+
+    return balanceData [0].balance
 }
+
+
+
+
+
 
 const accountModel = mongoose.model('Account', accountSchema);
 
