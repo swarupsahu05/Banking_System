@@ -1,10 +1,8 @@
 const express = require('express');
 
-const accountController = require("../controlers/account.controller");
+const accountController = require("../controllers/account.controller");
 
 const { authMiddleware } = require("../middleware/auth.middleware");
-
-
 
 const router = express.Router();
 
@@ -16,5 +14,3 @@ router.post(
 );
 
 module.exports = router;
-
-//1:56:23

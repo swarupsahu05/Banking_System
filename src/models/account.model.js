@@ -77,9 +77,8 @@ accountSchema.methods.getBalance = async function (params) {
 
 
 
-
-
-
 const accountModel = mongoose.model('Account', accountSchema);
 
 module.exports = accountModel;
+
+//2:42:26
