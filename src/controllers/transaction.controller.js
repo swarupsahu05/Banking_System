@@ -123,6 +123,59 @@ async function createTransaction(req, res) {
   }
 }
 
+async function createInitialFundsTransaction(req, res){
+  const {toAccount, amount, idempotencyKey} = req.body
+
+  if (!toAccount || !amount || !idempotencyKey){
+    return res.status(400).json({
+      message: "toAccount, amount and idempotencyKey are required "
+    })
+
+    const toUserAccount = await accountModel.findOne({
+      _id: toAccount,
+    })
+
+    if(!toUserAccount) {
+      return res.status(400).json({
+        message: "Invalid toAccount"
+      })
+    }
+  }
+
+  const fromUserAccount = await accountModel.findOne({
+    systemUser: true,
+    user: req.user._id
+  })
+
+  if(!fromUserAccount){
+    return res.status(400).json({
+      message: "Systemm user account not found "
+    })
+
+  }
+
+  const session = await mongoose.startSession()
+  session.startTransaction()
+
+  const transacction = await transaction.create({
+    fromAccount: fromUserAccount._id,
+    toAccount,
+    amount,
+    idempotencyKey,
+    status: "PENDING"
+  },{session})
+
+  const debitLedgerEntry = await ledgerModel.create({
+    account: fromUserAccount._id,
+    amount: amount,
+    transaction: transacction._id,
+    type:"DEBIT"
+  },{session})
+
+}
+
+
+
 module.exports = {
   createTransaction,
 };
