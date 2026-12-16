@@ -13,4 +13,18 @@ router.post(
     accountController.createAccountController
 );
 
+// Get All Accounts of Logged-in User
+router.get(
+    "/",
+    authMiddleware,
+    accountController.getUserAccountsController
+);
+
+// Get Account Balance
+router.get(
+    "/balance/:accountId",
+    authMiddleware,
+    accountController.getAccountBalanceController
+);
+
 module.exports = router;
